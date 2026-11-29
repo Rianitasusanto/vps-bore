@@ -39,6 +39,29 @@ jobs:
           Add-LocalGroupMember -Group "Remote Desktop Users" -Member "admin"
           Add-LocalGroupMember -Group "Administrators" -Member "admin"
 
+      - name: Debloat & Kill Unnecessary Processes
+        shell: pwsh
+        run: |
+          # 1. Matikan aplikasi bawaan GitHub Runner (Epic Games, Service Fabric, OneDrive)
+          $unwantedProcs = @("ServiceFabricLocalClusterManager", "EpicGamesLauncher", "OneDrive", "MicrosoftEdgeUpdate")
+          foreach ($proc in $unwantedProcs) {
+              Stop-Process -Name $proc -Force -ErrorAction SilentlyContinue
+          }
+          
+          # 2. Hapus dari Startup Registry agar pop-up tidak muncul saat pertama kali RDP login
+          $regPaths = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run")
+          foreach ($path in $regPaths) {
+              Remove-ItemProperty -Path $path -Name "ServiceFabricLocalClusterManager" -ErrorAction SilentlyContinue
+              Remove-ItemProperty -Path $path -Name "EpicGamesLauncher" -ErrorAction SilentlyContinue
+          }
+          
+          # 3. Matikan service Windows yang berat dan tidak penting untuk sekadar RDP
+          $unwantedServices = @("SysMain", "WSearch", "Spooler")
+          foreach ($svc in $unwantedServices) {
+              Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue
+              Set-Service -Name $svc -StartupType Disabled -ErrorAction SilentlyContinue
+          }
+
       - name: Optimize Registry 4K
         shell: pwsh
         run: |
@@ -60,7 +83,9 @@ jobs:
           $wshell = New-Object -ComObject WScript.Shell
           $shortcut = $wshell.CreateShortcut("C:\Users\Public\Desktop\Adobe Stock.lnk")
           $shortcut.TargetPath = $chromePath
-          $shortcut.Arguments = "--incognito `"$adobeUrl`""
+          
+          # [OPTIMASI CHROME] Tambahkan flags khusus agar RAM sangat hemat
+          $shortcut.Arguments = "--incognito --disable-extensions --disable-gpu --no-sandbox --disable-software-rasterizer --disable-background-networking --disable-default-apps --mute-audio --process-per-site `"$adobeUrl`""
           $shortcut.Save()
 
       - name: Generate Master XML Config FileZilla (Full Settings Asli)
