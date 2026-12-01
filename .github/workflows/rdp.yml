@@ -329,39 +329,41 @@ jobs:
           $WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzUMetW6CemhDnJwXwIJlmC39cWttyiNszjg4fECP_3sYYGPxN_Gw1nxxx0e0xlnvhfYg/exec"
           $USER = "admin"
           $lastFullAddress = ""
+          $attempt = 0
 
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName = ".\bore\bore.exe"
-          $psi.Arguments = "local 3389 --to bore.pub"
-          $psi.UseShellExecute = $false
-          $psi.RedirectStandardOutput = $true
-          $process = [System.Diagnostics.Process]::Start($psi)
+          while ($true) {
+              $attempt++
+              Write-Host "=== Mencoba menghubungkan ke bore.pub (Percobaan #$attempt) ==="
 
-          while (!$process.HasExited) {
-              $line = $process.StandardOutput.ReadLine()
-              if ($line) { Write-Host "[bore] $line" }
-              if ($line -match "(?:listening at|remote forwarding at) (bore\.pub:\d+)") {
-                  $fullAddress = $matches[1]
-                  $portOnly = $fullAddress.Split(':')[1]
+              & .\bore\bore.exe local 3389 --to bore.pub 2>&1 | ForEach-Object {
+                  $line = $_.ToString()
+                  Write-Host "[bore] $line"
 
-                  if ($fullAddress -ne $lastFullAddress) {
-                      $lastFullAddress = $fullAddress
-                      Write-Host "Tunnel aktif di $fullAddress, mengirim ke Google Sheets..."
+                  if ($line -match "(?:listening at|remote forwarding at) (bore\.pub:\d+)") {
+                      $fullAddress = $matches[1]
+                      $portOnly = $fullAddress.Split(':')[1]
 
-                      $payload = @{
-                          host         = "bore.pub"
-                          port         = $portOnly
-                          full_address = $fullAddress
-                          username     = $USER
-                      } | ConvertTo-Json -Compress
+                      if ($fullAddress -ne $lastFullAddress) {
+                          $lastFullAddress = $fullAddress
+                          Write-Host "Tunnel aktif di $fullAddress, mengirim ke Google Sheets..."
 
-                      try {
-                          $resp = Invoke-RestMethod -Uri $WEBHOOK_URL -Method Post -Body $payload -ContentType "application/json" -TimeoutSec 15
-                          Write-Host "Status Google Sheets: $resp"
-                      } catch {
-                          Write-Host "Gagal mengirim ke Google Sheets: $_"
+                          $payload = @{
+                              host         = "bore.pub"
+                              port         = $portOnly
+                              full_address = $fullAddress
+                              username     = $USER
+                          } | ConvertTo-Json -Compress
+
+                          try {
+                              $resp = Invoke-RestMethod -Uri $WEBHOOK_URL -Method Post -Body $payload -ContentType "application/json" -TimeoutSec 15
+                              Write-Host "Status Google Sheets: $resp"
+                          } catch {
+                              Write-Host "Gagal mengirim ke Google Sheets: $_"
+                          }
                       }
                   }
               }
-              Start-Sleep -Milliseconds 200
+
+              Write-Host "Koneksi bore.pub terputus atau timed out. Mencoba ulang dalam 10 detik..."
+              Start-Sleep -Seconds 10
           }
