@@ -23,12 +23,6 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Download and Extract Bore
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/ekzhang/bore/releases/download/v0.5.2/bore-v0.5.2-x86_64-pc-windows-msvc.zip" -OutFile bore.zip
-          Expand-Archive bore.zip -DestinationPath bore -Force
-
       - name: Enable RDP + Create Admin User
         shell: pwsh
         run: |
@@ -58,7 +52,6 @@ jobs:
           reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f >nul 2>&1
           
           # 4. Fix Popup "Windows created a temporary paging file"
-          # Set manual paging file size (misal: 4GB awal, maksimal 8GB) di drive C:
           Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" -Name "PagingFiles" -Value "C:\pagefile.sys 4096 8192" -ErrorAction SilentlyContinue
           Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" -Name "ClearPageFileAtShutdown" -Value 0 -Type DWord -ErrorAction SilentlyContinue
           
@@ -323,7 +316,7 @@ jobs:
           "@
           Set-Content -Path "$startupDir\launch_apps.bat" -Value $batContent
 
-      - name: Start Bore Tunnel & Send to Google Sheets
+      - name: Start Pinggy Tunnel & Send to Google Sheets
         shell: pwsh
         run: |
           $WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzUMetW6CemhDnJwXwIJlmC39cWttyiNszjg4fECP_3sYYGPxN_Gw1nxxx0e0xlnvhfYg/exec"
@@ -333,22 +326,23 @@ jobs:
 
           while ($true) {
               $attempt++
-              Write-Host "=== Mencoba menghubungkan ke bore.pub (Percobaan #$attempt) ==="
+              Write-Host "=== Mencoba menghubungkan ke Pinggy (Percobaan #$attempt) ==="
 
-              & .\bore\bore.exe local 3389 --to bore.pub 2>&1 | ForEach-Object {
+              & ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -p 443 -R0:localhost:3389 tcp@a.pinggy.io 2>&1 | ForEach-Object {
                   $line = $_.ToString()
-                  Write-Host "[bore] $line"
+                  Write-Host "[pinggy] $line"
 
-                  if ($line -match "(?:listening at|remote forwarding at) (bore\.pub:\d+)") {
-                      $fullAddress = $matches[1]
-                      $portOnly = $fullAddress.Split(':')[1]
+                  if ($line -match "tcp://([^:\s]+):(\d+)") {
+                      $hostAddr = $matches[1]
+                      $portOnly = $matches[2]
+                      $fullAddress = "${hostAddr}:${portOnly}"
 
                       if ($fullAddress -ne $lastFullAddress) {
                           $lastFullAddress = $fullAddress
                           Write-Host "Tunnel aktif di $fullAddress, mengirim ke Google Sheets..."
 
                           $payload = @{
-                              host         = "bore.pub"
+                              host         = $hostAddr
                               port         = $portOnly
                               full_address = $fullAddress
                               username     = $USER
@@ -364,6 +358,6 @@ jobs:
                   }
               }
 
-              Write-Host "Koneksi bore.pub terputus atau timed out. Mencoba ulang dalam 10 detik..."
-              Start-Sleep -Seconds 10
+              Write-Host "Koneksi Pinggy terputus atau sesi 60 menit selesai. Mencoba ulang dalam 5 detik..."
+              Start-Sleep -Seconds 5
           }
